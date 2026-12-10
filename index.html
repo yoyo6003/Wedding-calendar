@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>婚禮檔期與吉日比對月曆卡 (2027.10 – 2028.04)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+  
+  <!-- Firebase Compat SDKs (支援直接雙擊開啟 HTML 檔案或部署至 GitHub Pages 皆可穩定連線 Realtime Database) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <style>
+    :root {
+      --bg-ivory: #FAF8F5;
+      --card-cream: #FFFFFF;
+      --border-sand: #E6DFD5;
+      --text-cocoa: #3D352E;
+      --text-taupe: #7A6F64;
+      --holiday-red: #C84B4B;
+      --holiday-bg: #FDF3F3;
+      --gold-accent: #C89D54;
+    }
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: var(--bg-ivory);
+      color: var(--text-cocoa);
+    }
+    .font-serif-tc {
+      font-family: 'Noto Serif TC', serif;
+    }
+    .golden-match {
+      box-shadow: 0 0 0 2px #D4A359, 0 4px 12px rgba(212, 163, 89, 0.25);
+      background: linear-gradient(145deg, #FFFDF7 0%, #FDF6E7 100%) !important;
+    }
+    .intersection-highlight {
+      box-shadow: 0 0 0 2.5px #3D352E, 0 6px 14px rgba(61, 53, 46, 0.22);
+      transform: translateY(-1px);
+      z-index: 10;
+    }
+    .day-cell {
+      transition: all 0.16s ease;
+    }
+    .day-cell:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(61, 53, 46, 0.08);
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #FFFFFF !important; }
+      .month-card { break-inside: avoid; page-break-inside: avoid; box-shadow: none !important; border: 1px solid #DDD !important; }
+      header { position: static !important; border: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+
+  <!-- 頂部固定導覽與多標籤交集控制列 (精簡高度版，完整保留所有控制項) -->
+  <header class="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E6DFD5] shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2">
+      <!-- 第一列：標題、雲端同步狀態與全域操作 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#EFECE6]">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h1 class="font-serif-tc text-lg sm:text-xl font-bold text-[#3D352E] tracking-wide">
+            婚禮檔期與吉日比對月曆卡
+          </h1>
+          <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#EFE9E0] text-[#6E6257]">
+            2027年10月 — 2028年04月
+          </span>
+          <!-- Firebase 同步狀態指示燈 -->
+          <span id="syncStatusBadge" class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#F3EFEA] text-[#7A6F64] border border-[#E6DFD5]">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="syncText">連線雲端中...</span>
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 no-print">
+          <button onclick="openBatchModal()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-[#3D352E] text-white hover:bg-[#52473E] transition shadow-xs">
+            <span>📋</span> 批次貼上日期
+          </button>
+          <button onclick="openTagModal()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-[#D4A359] text-white hover:bg-[#C29147] transition shadow-xs">
+            <span>＋</span> 新增標籤
+          </button>
+          <button onclick="exportBackup()" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-white border border-[#DCD3C7] text-[#5C5147] hover:bg-[#F4EFE8] transition">
+            <span>💾</span> 匯出
+          </button>
+          <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-white border border-[#DCD3C7] text-[#5C5147] hover:bg-[#F4EFE8] transition cursor-pointer">
+            <span>📂</span> 匯入
+            <input type="file" accept=".json" onchange="importBackup(event)" class="hidden" />
+          </label>
+          <button onclick="window.print()" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-white border border-[#DCD3C7] text-[#5C5147] hover:bg-[#F4EFE8] transition">
+            <span>🖨️</span> 列印
+          </button>
+          <button id="resetBtn" onclick="resetAllData()" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-white border border-[#E6C8C8] text-[#B54949] hover:bg-[#FDF3F3] transition">
+            <span>↺</span> 重置預設
+          </button>
+        </div>
+      </div>
+
+      <!-- 第二列：可自訂追蹤標籤列（支援多選比對交集）與門檻設定 -->
+      <div class="pt-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="text-[11px] font-semibold text-[#7A6F64]">🏷️ 追蹤標籤（點擊可多選比對交集）：</span>
+            <button id="clearFilterBtn" onclick="clearSelectedFilters()" class="hidden text-[11px] font-semibold text-[#C84B4B] hover:underline no-print">
+              ✕ 清除篩選（顯示全部）
+            </button>
+          </div>
+          <!-- 動態渲染標籤膠囊 -->
+          <div id="tagBar" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+
+        <!-- 右側交集亮燈門檻與僅看黃金檔期開關 -->
+        <div class="flex flex-wrap items-center gap-2 bg-[#F4EFE8] px-2.5 py-1.5 rounded-xl border border-[#E6DFD5] shrink-0 no-print">
+          <div class="flex items-center gap-1 text-xs">
+            <span class="text-[#C89D54] font-bold">✨</span>
+            <span class="text-[#5C5147] font-medium">亮燈門檻：</span>
+            <select id="thresholdSelect" onchange="updateThreshold(this.value)" class="bg-white border border-[#DCD3C7] rounded-md px-1.5 py-0.5 text-xs font-semibold text-[#3D352E] focus:outline-none">
+              <option value="all">全部交集標籤皆符合</option>
+              <option value="4" selected>符合至少 4 項標籤</option>
+              <option value="3">符合至少 3 項標籤</option>
+              <option value="2">符合至少 2 項標籤</option>
+            </select>
+          </div>
+          <label class="inline-flex items-center gap-1 text-xs font-medium text-[#5C5147] cursor-pointer select-none border-l border-[#DCD3C7] pl-2">
+            <input type="checkbox" id="onlyGoldenToggle" onchange="toggleOnlyGolden(this.checked)" class="rounded text-[#C89D54] focus:ring-0" />
+            <span>僅看黃金檔期</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 多選交集動態狀態提示橫幅（僅在選取標籤時顯示，不佔用預設空間） -->
+      <div id="intersectionBanner" class="hidden mt-1.5 px-3 py-1 rounded-lg bg-[#3D352E] text-white text-xs flex flex-wrap items-center justify-between gap-2">
+        <div id="intersectionSummary" class="flex flex-wrap items-center gap-1.5"></div>
+        <button onclick="clearSelectedFilters()" class="text-[11px] bg-white/15 hover:bg-white/25 px-2 py-0.5 rounded text-white transition">
+          恢復全盤檢視
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
+    <!-- 月曆卡片網格 (2027年10月 ~ 2028年4月) -->
+    <div id="calendarGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+
+    <!-- 交集推薦與黃金檔期排行榜 -->
+    <section class="mt-8 bg-white rounded-2xl border border-[#E6DFD5] p-5 shadow-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFECE6]">
+        <div>
+          <h2 id="rankingTitle" class="font-serif-tc text-lg font-bold text-[#3D352E]">
+            🏆 推薦優先預約日期排行榜
+          </h2>
+          <p id="rankingSubtitle" class="text-xs text-[#7A6F64] mt-0.5">
+            系統自動統計各日期符合之條件數量，方便您與長輩、飯店、新秘及攝影團隊確認搶訂順序
+          </p>
+        </div>
+        <span id="matchCountBadge" class="text-xs font-semibold px-3 py-1 rounded-full bg-[#FDF6E7] text-[#9E732B] border border-[#EAD4A5]">
+          尚無符合條件日期
+        </span>
+      </div>
+      <div id="rankingList" class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </section>
+  </main>
+
+  <!-- Modal 1：單日編輯與備註視窗 -->
+  <div id="dayModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-[#E6DFD5] animate-fade-in">
+      <div class="flex items-start justify-between pb-3 border-b border-[#EFECE6]">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 id="modalDateTitle" class="font-serif-tc text-lg font-bold text-[#3D352E]">2027年10月30日 (週六)</h3>
+            <span id="modalHolidayTag" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-[#FDF3F3] text-[#C84B4B] border border-[#F3D1D1]"></span>
+          </div>
+          <p class="text-xs text-[#7A6F64] mt-0.5">勾選此日符合的檔期與條件，並可紀錄聯絡細節</p>
+        </div>
+        <button onclick="closeDayModal()" class="text-[#8C7F73] hover:text-[#3D352E] text-lg leading-none p-1">✕</button>
+      </div>
+
+      <div class="mt-4">
+        <label class="block text-xs font-semibold text-[#5C5147] mb-2">符合條件標籤（點擊切換）：</label>
+        <div id="modalTagCheckboxes" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+      </div>
+
+      <div class="mt-4">
+        <label for="modalNoteInput" class="block text-xs font-semibold text-[#5C5147] mb-1.5">備註事項（如：廳別低消、新秘老師報價、攝影雙機）：</label>
+        <textarea id="modalNoteInput" rows="3" placeholder="例如：君悅凱悅廳午宴保留至週五、新秘A老師有空..." class="w-full rounded-xl border border-[#DCD3C7] px-3 py-2 text-xs text-[#3D352E] focus:outline-none focus:border-[#C89D54]"></textarea>
+      </div>
+
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <button onclick="closeDayModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-[#7A6F64] hover:bg-[#F4EFE8] transition">取消</button>
+        <button onclick="saveDayModal()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-[#3D352E] text-white hover:bg-[#52473E] transition shadow-xs">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2：新增 / 編輯追蹤標籤視窗 -->
+  <div id="tagModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-[#E6DFD5]">
+      <div class="flex items-center justify-between pb-3 border-b border-[#EFECE6]">
+        <h3 id="tagModalTitle" class="font-serif-tc text-lg font-bold text-[#3D352E]">新增追蹤標籤</h3>
+        <button onclick="closeTagModal()" class="text-[#8C7F73] hover:text-[#3D352E] text-lg leading-none p-1">✕</button>
+      </div>
+
+      <div class="mt-4 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-[#5C5147] mb-1">標籤名稱（建議含 Emoji 圖示）：</label>
+          <input id="tagNameInput" type="text" placeholder="例如：🎤 主持人有空、💐 婚佈可接案" class="w-full rounded-xl border border-[#DCD3C7] px-3 py-2 text-xs text-[#3D352E] focus:outline-none focus:border-[#C89D54]" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-[#5C5147] mb-1.5">選擇莫蘭迪代表色票：</label>
+          <div id="colorPalettePicker" class="grid grid-cols-4 gap-2"></div>
+        </div>
+
+        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF8F5] border border-[#E6DFD5] cursor-pointer">
+          <input id="tagInIntersectionInput" type="checkbox" checked class="mt-0.5 rounded text-[#C89D54] focus:ring-0" />
+          <div>
+            <div class="text-xs font-semibold text-[#3D352E]">納入「✨ 黃金檔期」交集計算</div>
+            <div class="text-[11px] text-[#7A6F64]">勾選後，此標籤會計入金色亮燈門檻與推薦排行榜分數</div>
+          </div>
+        </label>
+      </div>
+
+      <div class="mt-5 flex items-center justify-between">
+        <button id="deleteTagBtn" onclick="deleteCurrentTag()" class="hidden px-3 py-2 rounded-xl text-xs font-medium text-[#C84B4B] hover:bg-[#FDF3F3] transition">🗑️ 刪除此標籤</button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button onclick="closeTagModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-[#7A6F64] hover:bg-[#F4EFE8] transition">取消</button>
+          <button onclick="saveTagModal()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-[#3D352E] text-white hover:bg-[#52473E] transition shadow-xs">儲存標籤</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3：批次貼上日期匯入視窗 -->
+  <div id="batchModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-[#E6DFD5]">
+      <div class="flex items-center justify-between pb-3 border-b border-[#EFECE6]">
+        <div>
+          <h3 class="font-serif-tc text-lg font-bold text-[#3D352E]">📋 批次貼上日期快速匯入</h3>
+          <p class="text-xs text-[#7A6F64] mt-0.5">直接貼上飯店業務、新秘或攝影師傳來的 LINE 空檔清單</p>
+        </div>
+        <button onclick="closeBatchModal()" class="text-[#8C7F73] hover:text-[#3D352E] text-lg leading-none p-1">✕</button>
+      </div>
+
+      <div class="mt-4 space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-[#5C5147] mb-1">1. 選擇要套用的標籤：</label>
+          <select id="batchTagSelect" class="w-full rounded-xl border border-[#DCD3C7] px-3 py-2 text-xs font-medium text-[#3D352E] bg-white focus:outline-none focus:border-[#C89D54]"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-[#5C5147] mb-1">2. 貼上包含日期的文字（自動辨識 10/30、2027/11/6、3月11日 等格式）：</label>
+          <textarea id="batchTextInput" rows="4" oninput="previewBatchDates()" placeholder="例如：您好，目前我們會館有空的日子有 2027/10/30、11/6、11/20、12/11，明年則是 2028/3/11、4/9、4/29 還有午宴檔期喔！" class="w-full rounded-xl border border-[#DCD3C7] px-3 py-2 text-xs text-[#3D352E] focus:outline-none focus:border-[#C89D54]"></textarea>
+        </div>
+
+        <div class="p-3 rounded-xl bg-[#FAF8F5] border border-[#E6DFD5]">
+          <div class="text-[11px] font-semibold text-[#7A6F64] mb-1.5">即時辨識結果（2027.10 – 2028.04 範圍內）：</div>
+          <div id="batchPreviewChips" class="flex flex-wrap gap-1.5 text-xs text-[#8C7F73]">尚未偵測到有效日期</div>
+        </div>
+
+        <div class="flex items-center gap-4 text-xs text-[#5C5147]">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="batchMode" value="append" checked class="text-[#3D352E]" />
+            <span>加入現有標記（保留原本日期）</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="batchMode" value="replace" class="text-[#3D352E]" />
+            <span>覆蓋此標籤（先清空此標籤再套用）</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <button onclick="closeBatchModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-[#7A6F64] hover:bg-[#F4EFE8] transition">取消</button>
+        <button onclick="applyBatchDates()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-[#3D352E] text-white hover:bg-[#52473E] transition shadow-xs">確認套用至月曆</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 0. Firebase 初始化與 Realtime Database 雲端同步設定
+    // ==========================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyACEhHvqC479je4VJeicJ1Uem7lKxXLuWM",
+      authDomain: "wedding-timeline-and-vendors.firebaseapp.com",
+      databaseURL: "https://wedding-timeline-and-vendors-default-rtdb.firebaseio.com",
+      projectId: "wedding-timeline-and-vendors",
+      storageBucket: "wedding-timeline-and-vendors.firebasestorage.app",
+      messagingSenderId: "295599183031",
+      appId: "1:295599183031:web:923bf06a4a490521b16932",
+      measurementId: "G-VVLY3RD7FK"
+    };
+
+    let db = null;
+    let dbRef = null;
+    let isRemoteUpdating = false;
+
+    function updateSyncStatus(status, text) {
+      const dot = document.getElementById('syncDot');
+      const label = document.getElementById('syncText');
+      if (!dot || !label) return;
+      label.textContent = text;
+      dot.className = 'w-2 h-2 rounded-full ' + (
+        status === 'synced' ? 'bg-emerald-500' :
+        status === 'saving' ? 'bg-amber-400 animate-ping' :
+        'bg-rose-400'
+      );
+    }
+
+    try {
+      if (typeof firebase !== 'undefined') {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        db = firebase.database();
+        dbRef = db.ref('wedding_calendar_v1');
+      }
+    } catch (e) {
+      console.warn('Firebase 初始化失敗，切換為本機離線儲存模式:', e);
+      updateSyncStatus('offline', '本機儲存模式');
+    }
+
+    // ==========================================
+    // 1. 莫蘭迪色票庫與預設標籤設定
+    // ==========================================
+    const MORANDI_COLORS = [
+      { id: 'amber', name: '暖杏金', bg: '#FDF4E3', text: '#9A6B21', border: '#E8CFA2', dot: '#D4A359' },
+      { id: 'rose', name: '乾燥玫瑰', bg: '#FBECEE', text: '#A3485A', border: '#E7C1C8', dot: '#C96E80' },
+      { id: 'sage', name: '鼠尾草綠', bg: '#EBF3EE', text: '#3F6F56', border: '#BFD6C8', dot: '#659B7E' },
+      { id: 'slate', name: '霧霾藍', bg: '#EBF1F6', text: '#3E6282', border: '#C0D2E2', dot: '#648BAE' },
+      { id: 'lavender', name: '丁香紫', bg: '#F2EEF8', text: '#634E8A', border: '#D3C7E6', dot: '#8B73B5' },
+      { id: 'terracotta', name: '赤陶橘', bg: '#FBEFE9', text: '#A65638', border: '#E8C7B8', dot: '#CE7857' },
+      { id: 'teal', name: '湖水青', bg: '#E9F4F4', text: '#366D70', border: '#BDD8DA', dot: '#5B969A' },
+      { id: 'taupe', name: '可可棕', bg: '#F2EEEB', text: '#5E5045', border: '#D5CBC2', dot: '#877668' }
+    ];
+
+    const DEFAULT_TAGS = [
+      { id: 'auspicious', name: '👑 宜嫁娶', colorId: 'amber', inIntersection: true },
+      { id: 'backup_day', name: '🌟 備選日', colorId: 'terracotta', inIntersection: true },
+      { id: 'venue', name: '🏛️ 婚宴會館有空', colorId: 'rose', inIntersection: true },
+      { id: 'makeup', name: '💄 新秘有空檔', colorId: 'lavender', inIntersection: true },
+      { id: 'photo', name: '📸 攝影團隊有空', colorId: 'sage', inIntersection: true }
+    ];
+
+    // 預設帶入之「宜嫁娶」(11天) 與「備選日」(17天)
+    const INITIAL_DAYS_DATA = {
+      // 2027 年 10 月
+      '2027-10-02': { tags: ['backup_day'], note: '' },
+      '2027-10-03': { tags: ['backup_day'], note: '' },
+      '2027-10-09': { tags: ['backup_day'], note: '' },
+      '2027-10-10': { tags: ['backup_day'], note: '' },
+      '2027-10-17': { tags: ['backup_day'], note: '' },
+      '2027-10-24': { tags: ['backup_day'], note: '' },
+      '2027-10-30': { tags: ['auspicious'], note: '' },
+      '2027-10-31': { tags: ['backup_day'], note: '' },
+      // 2027 年 11 月
+      '2027-11-06': { tags: ['auspicious'], note: '' },
+      '2027-11-07': { tags: ['auspicious'], note: '' },
+      '2027-11-14': { tags: ['backup_day'], note: '' },
+      '2027-11-20': { tags: ['auspicious'], note: '' },
+      '2027-11-21': { tags: ['backup_day'], note: '' },
+      '2027-11-27': { tags: ['auspicious'], note: '' },
+      '2027-11-28': { tags: ['backup_day'], note: '' },
+      // 2027 年 12 月
+      '2027-12-11': { tags: ['auspicious'], note: '' },
+      '2027-12-19': { tags: ['auspicious'], note: '' },
+      // 2028 年 3 月
+      '2028-03-04': { tags: ['backup_day'], note: '' },
+      '2028-03-11': { tags: ['auspicious'], note: '' },
+      '2028-03-12': { tags: ['backup_day'], note: '' },
+      '2028-03-18': { tags: ['backup_day'], note: '' },
+      '2028-03-19': { tags: ['backup_day'], note: '' },
+      '2028-03-26': { tags: ['backup_day'], note: '' },
+      // 2028 年 4 月
+      '2028-04-08': { tags: ['backup_day'], note: '' },
+      '2028-04-09': { tags: ['auspicious'], note: '' },
+      '2028-04-16': { tags: ['auspicious'], note: '' },
+      '2028-04-22': { tags: ['backup_day'], note: '' },
+      '2028-04-29': { tags: ['auspicious'], note: '' }
+    };
+
+    // ==========================================
+    // 2. 2027年10月 - 2028年04月 台灣國定假日與連假資料
+    // ==========================================
+    const MONTHS = [
+      { year: 2027, month: 10, label: '2027 年 10 月' },
+      { year: 2027, month: 11, label: '2027 年 11 月' },
+      { year: 2027, month: 12, label: '2027 年 12 月' },
+      { year: 2028, month: 1,  label: '2028 年 01 月' },
+      { year: 2028, month: 2,  label: '2028 年 02 月' },
+      { year: 2028, month: 3,  label: '2028 年 03 月' },
+      { year: 2028, month: 4,  label: '2028 年 04 月' }
+    ];
+
+    const HOLIDAYS = {
+      '2027-10-10': '國慶日',
+      '2027-10-11': '國慶補假',
+      '2027-10-25': '光復節',
+      '2027-12-25': '行憲紀念日',
+      '2028-01-01': '元旦',
+      '2028-01-25': '小年夜(彈性)',
+      '2028-01-26': '除夕',
+      '2028-01-27': '春節初一',
+      '2028-01-28': '春節初二',
+      '2028-01-29': '春節初三',
+      '2028-01-30': '春節初四',
+      '2028-01-31': '初五補假',
+      '2028-02-01': '初六補假',
+      '2028-02-28': '和平紀念日',
+      '2028-04-03': '兒童節補假',
+      '2028-04-04': '兒童/清明節'
+    };
+
+    const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+    // ==========================================
+    // 3. 應用程式狀態與本機/雲端雙向持久化
+    // ==========================================
+    const STORAGE_KEY = 'wedding_calendar_v4_data';
+
+    function getDefaultState() {
+      return {
+        tags: JSON.parse(JSON.stringify(DEFAULT_TAGS)),
+        days: JSON.parse(JSON.stringify(INITIAL_DAYS_DATA)),
+        threshold: '4'
+      };
+    }
+
+    let appState = getDefaultState();
+    let selectedFilterTagIds = []; // 多選交集比對中的標籤 ID 陣列
+    let onlyGolden = false;
+    let activeEditDate = null;
+    let editingTagId = null;
+    let selectedPaletteColor = 'amber';
+    let resetConfirmTimer = null;
+
+    function loadStateFromLocal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.tags) && typeof parsed.days === 'object') {
+            appState = {
+              tags: parsed.tags,
+              days: parsed.days,
+              threshold: parsed.threshold || '4'
+            };
+          }
+        }
+      } catch (e) {
+        console.warn('讀取本機快取失敗:', e);
+      }
+    }
+
+    function saveState() {
+      // 1. 寫入本機 localStorage 作為即時快取
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        console.warn('寫入本機快取失敗:', e);
+      }
+
+      // 2. 同步至 Firebase Realtime Database
+      if (dbRef && !isRemoteUpdating) {
+        updateSyncStatus('saving', '同步中...');
+        dbRef.set({
+          tags: appState.tags,
+          days: appState.days,
+          threshold: appState.threshold,
+          updatedAt: Date.now()
+        }).then(() => {
+          updateSyncStatus('synced', '雲端已同步');
+        }).catch((err) => {
+          console.error('Firebase 寫入錯誤:', err);
+          updateSyncStatus('offline', '雲端連線異常');
+        });
+      }
+    }
+
+    function initFirebaseSync() {
+      if (!dbRef) return;
+      dbRef.on('value', (snapshot) => {
+        const val = snapshot.val();
+        if (val && Array.isArray(val.tags)) {
+          isRemoteUpdating = true;
+          // Firebase 不會儲存空陣列或空物件，需確保結構完整
+          const normalizedDays = {};
+          if (val.days && typeof val.days === 'object') {
+            Object.keys(val.days).forEach(dateKey => {
+              const entry = val.days[dateKey];
+              normalizedDays[dateKey] = {
+                tags: Array.isArray(entry.tags) ? entry.tags : [],
+                note: entry.note || ''
+              };
+            });
+          }
+          appState = {
+            tags: val.tags,
+            days: normalizedDays,
+            threshold: val.threshold || '4'
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          document.getElementById('thresholdSelect').value = appState.threshold;
+          renderAll();
+          isRemoteUpdating = false;
+          updateSyncStatus('synced', '雲端已同步');
+        } else {
+          // 若雲端尚無資料，將預設帶入的宜嫁娶與備選日寫入雲端
+          saveState();
+        }
+      }, (error) => {
+        console.error('Firebase 監聽錯誤:', error);
+        updateSyncStatus('offline', '本機儲存模式');
+      });
+    }
+
+    // ==========================================
+    // 4. 輔助運算函式
+    // ==========================================
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function formatDateKey(y, m, d) { return `${y}-${pad2(m)}-${pad2(d)}`; }
+
+    function getColorObj(colorId) {
+      return MORANDI_COLORS.find(c => c.id === colorId) || MORANDI_COLORS[0];
+    }
+
+    function getDayData(dateKey) {
+      return appState.days[dateKey] || { tags: [], note: '' };
+    }
+
+    function isGoldenDate(dateKey) {
+      const dayData = getDayData(dateKey);
+      const validIntersectionTags = appState.tags.filter(t => t.inIntersection);
+      if (validIntersectionTags.length === 0) return false;
+
+      const matchedCount = validIntersectionTags.filter(t => dayData.tags.includes(t.id)).length;
+      if (matchedCount === 0) return false;
+
+      if (appState.threshold === 'all') {
+        return matchedCount === validIntersectionTags.length;
+      } else {
+        const minReq = parseInt(appState.threshold, 10) || 4;
+        return matchedCount >= minReq;
+      }
+    }
+
+    function matchesActiveFilter(dateKey) {
+      if (selectedFilterTagIds.length === 0) return true;
+      const dayData = getDayData(dateKey);
+      return selectedFilterTagIds.every(tagId => dayData.tags.includes(tagId));
+    }
+
+    // ==========================================
+    // 5. 渲染頂部追蹤標籤列與多選交集橫幅
+    // ==========================================
+    function renderTagBar() {
+      const tagBar = document.getElementById('tagBar');
+      const clearBtn = document.getElementById('clearFilterBtn');
+      const banner = document.getElementById('intersectionBanner');
+      const summary = document.getElementById('intersectionSummary');
+
+      // 清除已不存在的篩選 ID
+      selectedFilterTagIds = selectedFilterTagIds.filter(id => appState.tags.some(t => t.id === id));
+
+      tagBar.innerHTML = appState.tags.map(tag => {
+        const c = getColorObj(tag.colorId);
+        const isSelected = selectedFilterTagIds.includes(tag.id);
+        const count = Object.keys(appState.days).filter(k => (appState.days[k].tags || []).includes(tag.id)).length;
+
+        const activeClasses = isSelected
+          ? 'bg-[#3D352E] text-white border-[#3D352E] shadow-xs'
+          : 'hover:opacity-90';
+        const styleAttr = isSelected
+          ? ''
+          : `background-color: ${c.bg}; color: ${c.text}; border-color: ${c.border};`;
+
+        return `
+          <div class="inline-flex items-center rounded-full border text-xs font-medium transition select-none ${activeClasses}" style="${styleAttr}">
+            <button onclick="toggleFilterTag('${tag.id}')" class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 cursor-pointer">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${isSelected ? '#F5D08A' : c.dot}"></span>
+              <span>${isSelected ? '✓ ' : ''}${escapeHtml(tag.name)}</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-black/5 text-current'}">${count}</span>
+            </button>
+            <button onclick="openTagModal('${tag.id}')" title="編輯標籤" class="pr-2 pl-1 py-1 opacity-65 hover:opacity-100 text-[11px] cursor-pointer">
+              ✎
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      if (selectedFilterTagIds.length > 0) {
+        clearBtn.classList.remove('hidden');
+        banner.classList.remove('hidden');
+
+        // 計算符合交集的總天數
+        let overlapCount = 0;
+        MONTHS.forEach(({ year, month }) => {
+          const daysInMonth = new Date(year, month, 0).getDate();
+          for (let d = 1; d <= daysInMonth; d++) {
+            const dk = formatDateKey(year, month, d);
+            if (matchesActiveFilter(dk)) overlapCount++;
+          }
+        });
+
+        const tagNames = selectedFilterTagIds.map(id => {
+          const t = appState.tags.find(x => x.id === id);
+          return t ? `<span class="px-2 py-0.5 rounded bg-white/15 font-semibold">${escapeHtml(t.name)}</span>` : '';
+        }).join(' <span class="text-white/60">＋</span> ');
+
+        summary.innerHTML = `
+          <span>🎯 目前交集比對：</span>
+          ${tagNames}
+          <span class="ml-1 text-[#F5D08A] font-bold">→ 共找到 ${overlapCount} 天重疊空檔</span>
+        `;
+      } else {
+        clearBtn.classList.add('hidden');
+        banner.classList.add('hidden');
+      }
+    }
+
+    function toggleFilterTag(tagId) {
+      const idx = selectedFilterTagIds.indexOf(tagId);
+      if (idx >= 0) {
+        selectedFilterTagIds.splice(idx, 1);
+      } else {
+        selectedFilterTagIds.push(tagId);
+      }
+      renderAll();
+    }
+
+    function clearSelectedFilters() {
+      selectedFilterTagIds = [];
+      renderAll();
+    }
+
+    function updateThreshold(val) {
+      appState.threshold = val;
+      saveState();
+      renderAll();
+    }
+
+    function toggleOnlyGolden(checked) {
+      onlyGolden = checked;
+      renderAll();
+    }
+
+    // ==========================================
+    // 6. 渲染 7 個月份月曆網格
+    // ==========================================
+    function renderCalendar() {
+      const grid = document.getElementById('calendarGrid');
+      const hasMultiFilter = selectedFilterTagIds.length > 0;
+
+      grid.innerHTML = MONTHS.map(({ year, month, label }) => {
+        const firstDayWeekday = new Date(year, month - 1, 1).getDay();
+        const daysInMonth = new Date(year, month, 0).getDate();
+
+        let cellsHtml = '';
+        for (let i = 0; i < firstDayWeekday; i++) {
+          cellsHtml += `<div class="min-h-[74px] rounded-xl bg-[#F5F2EC]/50"></div>`;
+        }
+
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dateKey = formatDateKey(year, month, d);
+          const weekday = (firstDayWeekday + d - 1) % 7;
+          const isWeekend = weekday === 0 || weekday === 6;
+          const holidayName = HOLIDAYS[dateKey];
+          const isRedDay = isWeekend || Boolean(holidayName);
+
+          const dayData = getDayData(dateKey);
+          const validTags = dayData.tags
+            .map(tid => appState.tags.find(t => t.id === tid))
+            .filter(Boolean);
+
+          const golden = isGoldenDate(dateKey);
+          const filterMatch = matchesActiveFilter(dateKey);
+
+          // 決定格子視覺樣式
+          let cardClasses = 'day-cell min-h-[76px] rounded-xl border p-1.5 flex flex-col justify-between cursor-pointer relative select-none ';
+          if (golden) {
+            cardClasses += 'golden-match border-[#D4A359] ';
+          } else if (isRedDay) {
+            cardClasses += 'bg-[#FDF3F3] border-[#F0D5D5] ';
+          } else {
+            cardClasses += 'bg-white border-[#EBE4DA] ';
+          }
+
+          if (hasMultiFilter) {
+            if (filterMatch) {
+              cardClasses += 'intersection-highlight ';
+            } else {
+              cardClasses += 'opacity-30 grayscale-[35%] ';
+            }
+          } else if (onlyGolden && !golden) {
+            cardClasses += 'opacity-25 ';
+          }
+
+          const dateNumClass = isRedDay ? 'text-[#C84B4B] font-bold' : 'text-[#3D352E] font-semibold';
+
+          const tagsHtml = validTags.map(t => {
+            const c = getColorObj(t.colorId);
+            return `
+              <div class="text-[10px] leading-tight px-1.5 py-0.5 rounded truncate font-medium"
+                   style="background-color: ${c.bg}; color: ${c.text}; border: 1px solid ${c.border};">
+                ${escapeHtml(t.name)}
+              </div>
+            `;
+          }).join('');
+
+          cellsHtml += `
+            <div onclick="openDayModal('${dateKey}')" class="${cardClasses}">
+              <div>
+                <div class="flex items-start justify-between gap-0.5">
+                  <span class="text-xs ${dateNumClass}">${d}</span>
+                  <div class="flex items-center gap-0.5">
+                    ${hasMultiFilter && filterMatch ? `<span class="text-[9px] px-1 rounded bg-[#3D352E] text-[#F5D08A] font-bold">🎯交集</span>` : ''}
+                    ${golden ? `<span class="text-[10px]" title="黃金檔期">✨</span>` : ''}
+                    ${dayData.note ? `<span class="text-[10px]" title="${escapeHtml(dayData.note)}">📝</span>` : ''}
+                  </div>
+                </div>
+                ${holidayName ? `<div class="text-[9px] leading-tight text-[#C84B4B] font-medium truncate mt-0.5">${holidayName}</div>` : ''}
+              </div>
+              <div class="mt-1 space-y-0.5">
+                ${tagsHtml}
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="month-card bg-white rounded-2xl border border-[#E6DFD5] p-3.5 shadow-xs">
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#EFECE6]">
+              <h2 class="font-serif-tc text-base font-bold text-[#3D352E]">${label}</h2>
+              <span class="text-[11px] text-[#8C7F73]">紅字為週末及國定假日</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center mb-1.5">
+              ${WEEKDAYS.map((w, idx) => `
+                <div class="text-[11px] font-semibold ${idx === 0 || idx === 6 ? 'text-[#C84B4B]' : 'text-[#7A6F64]'}">
+                  ${w}
+                </div>
+              `).join('')}
+            </div>
+            <div class="grid grid-cols-7 gap-1">
+              ${cellsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 7. 渲染下方推薦預約排行榜
+    // ==========================================
+    function renderRanking() {
+      const listEl = document.getElementById('rankingList');
+      const badgeEl = document.getElementById('matchCountBadge');
+      const titleEl = document.getElementById('rankingTitle');
+      const subEl = document.getElementById('rankingSubtitle');
+
+      const hasMultiFilter = selectedFilterTagIds.length > 0;
+      const candidates = [];
+
+      MONTHS.forEach(({ year, month }) => {
+        const daysInMonth = new Date(year, month, 0).getDate();
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dateKey = formatDateKey(year, month, d);
+          const dayData = getDayData(dateKey);
+          const validTags = dayData.tags
+            .map(tid => appState.tags.find(t => t.id === tid))
+            .filter(Boolean);
+
+          if (validTags.length === 0) continue;
+
+          if (hasMultiFilter) {
+            if (!matchesActiveFilter(dateKey)) continue;
+          }
+
+          const weekday = new Date(year, month - 1, d).getDay();
+          const holidayName = HOLIDAYS[dateKey];
+          const isRedDay = weekday === 0 || weekday === 6 || Boolean(holidayName);
+          const intersectionScore = validTags.filter(t => t.inIntersection).length;
+
+          candidates.push({
+            dateKey,
+            year,
+            month,
+            day: d,
+            weekdayName: WEEKDAYS[weekday],
+            holidayName,
+            isRedDay,
+            validTags,
+            intersectionScore,
+            golden: isGoldenDate(dateKey),
+            note: dayData.note
+          });
+        }
+      });
+
+      // 排序：黃金檔期優先 -> 交集條件數多寡 -> 紅字假日優先 -> 日期先後
+      candidates.sort((a, b) => {
+        if (a.golden !== b.golden) return b.golden ? 1 : -1;
+        if (b.intersectionScore !== a.intersectionScore) return b.intersectionScore - a.intersectionScore;
+        if (a.isRedDay !== b.isRedDay) return b.isRedDay ? 1 : -1;
+        return a.dateKey.localeCompare(b.dateKey);
+      });
+
+      if (hasMultiFilter) {
+        titleEl.textContent = '🎯 多標籤交集重疊檔期一覽';
+        subEl.textContent = '以下日期同時符合您上方所勾選的所有標籤條件，點擊卡片可直接編輯或新增備註';
+        badgeEl.textContent = `共 ${candidates.length} 天符合交集`;
+      } else {
+        titleEl.textContent = '🏆 推薦優先預約日期排行榜';
+        subEl.textContent = '系統自動統計各日期符合之條件數量，方便您與長輩、飯店、新秘及攝影團隊確認搶訂順序';
+        const goldenCount = candidates.filter(c => c.golden).length;
+        badgeEl.textContent = goldenCount > 0 ? `✨ ${goldenCount} 天黃金檔期 / 共 ${candidates.length} 天已標記` : `共 ${candidates.length} 天已標記`;
+      }
+
+      if (candidates.length === 0) {
+        listEl.innerHTML = `
+          <div class="col-span-full py-8 text-center text-xs text-[#8C7F73] bg-[#FAF8F5] rounded-xl border border-dashed border-[#DCD3C7]">
+            目前尚無符合條件的日期，請點擊上方月曆格子或使用「批次貼上日期」進行標記。
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = candidates.map(item => {
+        const borderClass = item.golden
+          ? 'border-[#D4A359] bg-gradient-to-br from-[#FFFDF8] to-[#FDF6E7]'
+          : 'border-[#E6DFD5] bg-[#FAF8F5]';
+
+        return `
+          <div onclick="openDayModal('${item.dateKey}')" class="p-3 rounded-xl border ${borderClass} cursor-pointer hover:shadow-sm transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-serif-tc font-bold text-sm ${item.isRedDay ? 'text-[#C84B4B]' : 'text-[#3D352E]'}">
+                    ${item.year}/${pad2(item.month)}/${pad2(item.day)} (週${item.weekdayName})
+                  </span>
+                  ${item.holidayName ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FDF3F3] text-[#C84B4B] font-medium">${item.holidayName}</span>` : ''}
+                </div>
+                ${item.golden ? `<span class="text-[11px] font-bold text-[#9E732B] bg-[#F7E7C4] px-2 py-0.5 rounded-full">✨ 黃金檔期</span>` : `<span class="text-[11px] text-[#7A6F64]">符合 ${item.validTags.length} 項</span>`}
+              </div>
+
+              <div class="flex flex-wrap gap-1 mt-2">
+                ${item.validTags.map(t => {
+                  const c = getColorObj(t.colorId);
+                  return `<span class="text-[11px] px-2 py-0.5 rounded-md font-medium" style="background-color:${c.bg}; color:${c.text}; border:1px solid ${c.border}">${escapeHtml(t.name)}</span>`;
+                }).join('')}
+              </div>
+            </div>
+
+            ${item.note ? `<div class="mt-2 pt-1.5 border-t border-[#E6DFD5]/70 text-[11px] text-[#5C5147] truncate">📝 ${escapeHtml(item.note)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderTagBar();
+      renderCalendar();
+      renderRanking();
+    }
+
+    // ==========================================
+    // 8. 單日編輯 Modal 操作
+    // ==========================================
+    function openDayModal(dateKey) {
+      activeEditDate = dateKey;
+      const [y, m, d] = dateKey.split('-').map(Number);
+      const weekday = WEEKDAYS[new Date(y, m - 1, d).getDay()];
+      const holiday = HOLIDAYS[dateKey];
+
+      document.getElementById('modalDateTitle').textContent = `${y}年${m}月${d}日 (週${weekday})`;
+      const hTag = document.getElementById('modalHolidayTag');
+      if (holiday) {
+        hTag.textContent = holiday;
+        hTag.classList.remove('hidden');
+      } else {
+        hTag.classList.add('hidden');
+      }
+
+      const dayData = getDayData(dateKey);
+      document.getElementById('modalNoteInput').value = dayData.note || '';
+
+      const boxContainer = document.getElementById('modalTagCheckboxes');
+      boxContainer.innerHTML = appState.tags.map(tag => {
+        const c = getColorObj(tag.colorId);
+        const checked = dayData.tags.includes(tag.id) ? 'checked' : '';
+        return `
+          <label class="flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition hover:opacity-90"
+                 style="background-color: ${c.bg}; border-color: ${c.border}; color: ${c.text};">
+            <input type="checkbox" value="${tag.id}" ${checked} class="day-tag-checkbox rounded text-[#3D352E] focus:ring-0" />
+            <span class="text-xs font-semibold truncate">${escapeHtml(tag.name)}</span>
+          </label>
+        `;
+      }).join('');
+
+      const modal = document.getElementById('dayModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDayModal() {
+      const modal = document.getElementById('dayModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      activeEditDate = null;
+    }
+
+    function saveDayModal() {
+      if (!activeEditDate) return;
+      const checkboxes = document.querySelectorAll('.day-tag-checkbox:checked');
+      const selectedTags = Array.from(checkboxes).map(cb => cb.value);
+      const note = document.getElementById('modalNoteInput').value.trim();
+
+      if (selectedTags.length === 0 && !note) {
+        delete appState.days[activeEditDate];
+      } else {
+        appState.days[activeEditDate] = { tags: selectedTags, note };
+      }
+
+      saveState();
+      renderAll();
+      closeDayModal();
+    }
+
+    // ==========================================
+    // 9. 新增 / 編輯 / 刪除標籤 Modal 操作
+    // ==========================================
+    function openTagModal(tagId = null) {
+      editingTagId = tagId;
+      const titleEl = document.getElementById('tagModalTitle');
+      const nameInput = document.getElementById('tagNameInput');
+      const inInterInput = document.getElementById('tagInIntersectionInput');
+      const delBtn = document.getElementById('deleteTagBtn');
+
+      if (tagId) {
+        const tag = appState.tags.find(t => t.id === tagId);
+        if (!tag) return;
+        titleEl.textContent = '編輯追蹤標籤';
+        nameInput.value = tag.name;
+        selectedPaletteColor = tag.colorId;
+        inInterInput.checked = Boolean(tag.inIntersection);
+        delBtn.classList.remove('hidden');
+      } else {
+        titleEl.textContent = '新增追蹤標籤';
+        nameInput.value = '';
+        selectedPaletteColor = 'teal';
+        inInterInput.checked = true;
+        delBtn.classList.add('hidden');
+      }
+
+      renderColorPalette();
+      const modal = document.getElementById('tagModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeTagModal() {
+      const modal = document.getElementById('tagModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      editingTagId = null;
+    }
+
+    function renderColorPalette() {
+      const picker = document.getElementById('colorPalettePicker');
+      picker.innerHTML = MORANDI_COLORS.map(c => {
+        const active = c.id === selectedPaletteColor ? 'ring-2 ring-[#3D352E] scale-[1.02]' : 'opacity-85 hover:opacity-100';
+        return `
+          <button type="button" onclick="selectPalette('${c.id}')"
+                  class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition ${active}"
+                  style="background-color: ${c.bg}; border-color: ${c.border}; color: ${c.text};">
+            <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${c.dot};"></span>
+            <span class="truncate">${c.name}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectPalette(colorId) {
+      selectedPaletteColor = colorId;
+      renderColorPalette();
+    }
+
+    function saveTagModal() {
+      const name = document.getElementById('tagNameInput').value.trim();
+      if (!name) {
+        alert('請輸入標籤名稱！');
+        return;
+      }
+      const inIntersection = document.getElementById('tagInIntersectionInput').checked;
+
+      if (editingTagId) {
+        const tag = appState.tags.find(t => t.id === editingTagId);
+        if (tag) {
+          tag.name = name;
+          tag.colorId = selectedPaletteColor;
+          tag.inIntersection = inIntersection;
+        }
+      } else {
+        const newId = 'tag_' + Date.now();
+        appState.tags.push({
+          id: newId,
+          name,
+          colorId: selectedPaletteColor,
+          inIntersection
+        });
+      }
+
+      saveState();
+      renderAll();
+      closeTagModal();
+    }
+
+    function deleteCurrentTag() {
+      if (!editingTagId) return;
+      if (appState.tags.length <= 1) {
+        alert('至少需保留一個追蹤標籤喔！');
+        return;
+      }
+      appState.tags = appState.tags.filter(t => t.id !== editingTagId);
+      selectedFilterTagIds = selectedFilterTagIds.filter(id => id !== editingTagId);
+      Object.keys(appState.days).forEach(dk => {
+        appState.days[dk].tags = (appState.days[dk].tags || []).filter(id => id !== editingTagId);
+      });
+
+      saveState();
+      renderAll();
+      closeTagModal();
+    }
+
+    // ==========================================
+    // 10. 批次貼上日期解析與匯入
+    // ==========================================
+    function openBatchModal() {
+      const select = document.getElementById('batchTagSelect');
+      select.innerHTML = appState.tags.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
+      document.getElementById('batchTextInput').value = '';
+      document.getElementById('batchPreviewChips').innerHTML = '尚未偵測到有效日期';
+
+      const modal = document.getElementById('batchModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeBatchModal() {
+      const modal = document.getElementById('batchModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function parseDatesFromText(text) {
+      const foundSet = new Set();
+      // 匹配 YYYY/MM/DD, YYYY-MM-DD, MM/DD, M月D日 等格式
+      const regex = /(?:(2027|2028)\s*[\/\-\.年]\s*)?(\d{1,2})\s*[\/\-\.月]\s*(\d{1,2})\s*日?/g;
+      let match;
+      while ((match = regex.exec(text)) !== null) {
+        let year = match[1] ? parseInt(match[1], 10) : null;
+        const month = parseInt(match[2], 10);
+        const day = parseInt(match[3], 10);
+
+        if (!year) {
+          if (month >= 10 && month <= 12) year = 2027;
+          else if (month >= 1 && month <= 4) year = 2028;
+          else continue;
+        }
+
+        const isValidRange = (year === 2027 && month >= 10 && month <= 12) ||
+                             (year === 2028 && month >= 1 && month <= 4);
+        if (!isValidRange) continue;
+
+        const maxDay = new Date(year, month, 0).getDate();
+        if (day >= 1 && day <= maxDay) {
+          foundSet.add(formatDateKey(year, month, day));
+        }
+      }
+      return Array.from(foundSet).sort();
+    }
+
+    function previewBatchDates() {
+      const text = document.getElementById('batchTextInput').value;
+      const dates = parseDatesFromText(text);
+      const container = document.getElementById('batchPreviewChips');
+
+      if (dates.length === 0) {
+        container.innerHTML = '尚未偵測到 2027.10 – 2028.04 範圍內的有效日期';
+        return;
+      }
+
+      container.innerHTML = dates.map(dk => {
+        const [y, m, d] = dk.split('-').map(Number);
+        const w = WEEKDAYS[new Date(y, m - 1, d).getDay()];
+        return `<span class="px-2 py-0.5 rounded-md bg-white border border-[#DCD3C7] text-[#3D352E] font-medium">${y}/${pad2(m)}/${pad2(d)} (${w})</span>`;
+      }).join('');
+    }
+
+    function applyBatchDates() {
+      const tagId = document.getElementById('batchTagSelect').value;
+      const text = document.getElementById('batchTextInput').value;
+      const mode = document.querySelector('input[name="batchMode"]:checked').value;
+      const dates = parseDatesFromText(text);
+
+      if (dates.length === 0) {
+        alert('未偵測到 2027年10月 至 2028年04月 的有效日期，請確認格式（例如 10/30 或 2028/3/11）。');
+        return;
+      }
+
+      if (mode === 'replace') {
+        Object.keys(appState.days).forEach(dk => {
+          appState.days[dk].tags = (appState.days[dk].tags || []).filter(id => id !== tagId);
+        });
+      }
+
+      dates.forEach(dk => {
+        if (!appState.days[dk]) {
+          appState.days[dk] = { tags: [tagId], note: '' };
+        } else if (!appState.days[dk].tags.includes(tagId)) {
+          appState.days[dk].tags.push(tagId);
+        }
+      });
+
+      saveState();
+      renderAll();
+      closeBatchModal();
+    }
+
+    // ==========================================
+    // 11. 匯出 / 匯入 / 重置預設
+    // ==========================================
+    function exportBackup() {
+      const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `婚禮檔期比對備份_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed && Array.isArray(parsed.tags) && typeof parsed.days === 'object') {
+            appState = {
+              tags: parsed.tags,
+              days: parsed.days,
+              threshold: parsed.threshold || '4'
+            };
+            document.getElementById('thresholdSelect').value = appState.threshold;
+            saveState();
+            renderAll();
+            alert('備份檔匯入並同步成功！');
+          } else {
+            alert('檔案格式不符，請選擇正確的 JSON 備份檔。');
+          }
+        } catch (err) {
+          alert('讀取備份檔失敗：' + err.message);
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function resetAllData() {
+      const btn = document.getElementById('resetBtn');
+      if (btn.dataset.confirming === 'true') {
+        clearTimeout(resetConfirmTimer);
+        btn.dataset.confirming = 'false';
+        btn.innerHTML = '<span>↺</span> 重置預設';
+        appState = getDefaultState();
+        selectedFilterTagIds = [];
+        onlyGolden = false;
+        document.getElementById('onlyGoldenToggle').checked = false;
+        document.getElementById('thresholdSelect').value = '4';
+        saveState();
+        renderAll();
+      } else {
+        btn.dataset.confirming = 'true';
+        btn.innerHTML = '<span>⚠️</span> 再按一次確認還原';
+        resetConfirmTimer = setTimeout(() => {
+          btn.dataset.confirming = 'false';
+          btn.innerHTML = '<span>↺</span> 重置預設';
+        }, 3500);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ==========================================
+    // 12. 啟動初始化
+    // ==========================================
+    loadStateFromLocal();
+    document.getElementById('thresholdSelect').value = appState.threshold;
+    renderAll();
+    initFirebaseSync();
+  </script>
+</body>
+</html>
